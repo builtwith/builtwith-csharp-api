@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace BuiltWith.Models
@@ -20,8 +22,39 @@ namespace BuiltWith.Models
         [JsonPropertyName("Meta")]
         public DomainMeta? Meta { get; set; }
 
-        [JsonPropertyName("Attributes")]
+        // Existing callers can read and modify integral attributes through this dictionary.
+        [JsonIgnore]
         public Dictionary<string, long>? Attributes { get; set; }
+
+        private Dictionary<string, decimal?>? _otherAttributes;
+
+        [JsonPropertyName("Attributes")]
+        public IReadOnlyDictionary<string, decimal?>? AttributeValues
+        {
+            get
+            {
+                if (Attributes == null) return null;
+                var values = _otherAttributes == null
+                    ? new Dictionary<string, decimal?>()
+                    : new Dictionary<string, decimal?>(_otherAttributes);
+                foreach (var pair in Attributes) values[pair.Key] = pair.Value;
+                return values;
+            }
+            set
+            {
+                Attributes = value == null ? null : new Dictionary<string, long>();
+                _otherAttributes = null;
+                if (value == null) return;
+                foreach (var pair in value)
+                {
+                    if (pair.Value is decimal number && number == decimal.Truncate(number)
+                        && number >= long.MinValue && number <= long.MaxValue)
+                        Attributes![pair.Key] = (long)number;
+                    else
+                        (_otherAttributes ??= new Dictionary<string, decimal?>())[pair.Key] = pair.Value;
+                }
+            }
+        }
 
         [JsonPropertyName("FirstIndexed")]
         public long FirstIndexed { get; set; }
@@ -32,8 +65,20 @@ namespace BuiltWith.Models
         [JsonPropertyName("Lookup")]
         public string? Lookup { get; set; }
 
+        [JsonConverter(typeof(SalesRevenueConverter))]
         [JsonPropertyName("SalesRevenue")]
         public string? SalesRevenue { get; set; }
+    }
+
+    internal sealed class SalesRevenueConverter : JsonConverter<string>
+    {
+        public override string? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+            reader.TokenType == JsonTokenType.Number
+                ? reader.GetInt64().ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : reader.GetString();
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value);
     }
 
     public class DomainResultDetail
@@ -48,8 +93,29 @@ namespace BuiltWith.Models
         public DomainPath[]? Paths { get; set; }
     }
 
+    public class BusinessProperty
+    {
+        [JsonPropertyName("Name")]
+        public string? Name { get; set; }
+
+        [JsonPropertyName("Likelihood")]
+        public int Likelihood { get; set; }
+    }
+
     public class DomainMeta
     {
+        [JsonPropertyName("PrimaryBusiness")]
+        public string? PrimaryBusiness { get; set; }
+
+        [JsonPropertyName("BusinessModel")]
+        public BusinessProperty[]? BusinessModel { get; set; }
+
+        [JsonPropertyName("TargetCustomer")]
+        public BusinessProperty[]? TargetCustomer { get; set; }
+
+        [JsonPropertyName("CustomerSize")]
+        public BusinessProperty[]? CustomerSize { get; set; }
+
         [JsonPropertyName("company_reg")]
         public DomainCompanyRegistration[] CompanyRegistrations { get; set; } = System.Array.Empty<DomainCompanyRegistration>();
 

@@ -24,8 +24,16 @@ namespace BuiltWith
         };
 
         private readonly HttpClient _httpClient;
-        private readonly string _apiKey;
+        private readonly string? _apiKey;
         private readonly bool _ownsHttpClient;
+
+        /// <summary>Creates a client for public reference lookups.</summary>
+        public BuiltWithClient()
+        {
+            _httpClient = new HttpClient();
+            _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("builtwith-csharp/2.0");
+            _ownsHttpClient = true;
+        }
 
         /// <summary>
         /// Creates a new BuiltWithClient with the specified API key.
@@ -55,7 +63,7 @@ namespace BuiltWith
             _ownsHttpClient = false;
         }
 
-        #region Domain API (v26)
+        #region Domain API
 
         /// <summary>
         /// Look up technology information for a single domain.
@@ -63,7 +71,7 @@ namespace BuiltWith
         /// </summary>
         public async Task<DomainApiResponse> GetDomainAsync(string domain, CancellationToken cancellationToken = default)
         {
-            var url = BuildUrl("/v26/api.json", ("LOOKUP", domain));
+            var url = BuildUrl("/v27/api.json", ("LOOKUP", domain));
             return await GetAsync<DomainApiResponse>(url, cancellationToken).ConfigureAwait(false);
         }
 
@@ -77,7 +85,7 @@ namespace BuiltWith
             if (domains.Length > 16)
                 throw new BuiltWithException("Maximum 16 domains at a time.");
 
-            var url = BuildUrl("/v26/api.json", ("LOOKUP", string.Join(",", domains)));
+            var url = BuildUrl("/v27/api.json", ("LOOKUP", string.Join(",", domains)));
             return await GetAsync<DomainApiResponse>(url, cancellationToken).ConfigureAwait(false);
         }
 
@@ -154,15 +162,43 @@ namespace BuiltWith
         /// Get a list of domains using a specific technology.
         /// https://api.builtwith.com/lists-api
         /// </summary>
-        public async Task<ListsApiResponse> GetListsAsync(string tech, string? offset = null, CancellationToken cancellationToken = default, string? otherTechs = null, IDictionary<string, string>? filters = null)
+        public Task<ListsApiResponse> GetListsAsync(string tech, string? offset, CancellationToken cancellationToken, string? otherTechs, IDictionary<string, string>? filters) =>
+            GetListsAsync(tech, offset, cancellationToken, otherTechs, filters, meta: false);
+
+        public async Task<ListsApiResponse> GetListsAsync(string tech, string? offset = null, CancellationToken cancellationToken = default, string? otherTechs = null, IDictionary<string, string>? filters = null,
+            string? ecommerceCategory = null, string? primaryBusiness = null,
+            string? businessModel = null, string? targetCustomer = null, string? customerSize = null, bool meta = false)
         {
-            var url = BuildUrl("/lists13/api.json", ("TECH", tech), ("OTHERTECHS", otherTechs ?? ""), ("OFFSET", offset ?? ""));
+            var url = BuildUrl("/lists14/api.json", ("TECH", tech), ("OTHERTECHS", otherTechs ?? ""), ("OFFSET", offset ?? ""),
+                ("ECOMMERCE_CATEGORY", ecommerceCategory ?? ""),
+                ("PRIMARY_BUSINESS", primaryBusiness ?? ""),
+                ("BUSINESS_MODEL", businessModel ?? ""),
+                ("TARGET_CUSTOMER", targetCustomer ?? ""),
+                ("CUSTOMER_SIZE", customerSize ?? ""), ("META", meta ? "yes" : ""));
             url = AddQueryParams(url, filters);
             return await GetAsync<ListsApiResponse>(url, cancellationToken).ConfigureAwait(false);
         }
 
-        public ListsApiResponse GetLists(string tech, string? offset = null, string? otherTechs = null, IDictionary<string, string>? filters = null) =>
-            GetListsAsync(tech, offset, otherTechs: otherTechs, filters: filters).GetAwaiter().GetResult();
+        public ListsApiResponse GetLists(string tech, string? offset, string? otherTechs, IDictionary<string, string>? filters) =>
+            GetLists(tech, offset, otherTechs, filters, meta: false);
+
+        public ListsApiResponse GetLists(string tech, string? offset = null, string? otherTechs = null, IDictionary<string, string>? filters = null,
+            string? ecommerceCategory = null, string? primaryBusiness = null,
+            string? businessModel = null, string? targetCustomer = null, string? customerSize = null, bool meta = false) =>
+            GetListsAsync(tech, offset, default, otherTechs, filters, ecommerceCategory, primaryBusiness,
+                businessModel, targetCustomer, customerSize, meta).GetAwaiter().GetResult();
+
+        public Task<ListFilterValue[]> GetEcommerceCategoriesAsync(CancellationToken cancellationToken = default) =>
+            GetAsync<ListFilterValue[]>(BaseUrl + "/lists14/api.json?ECOMMERCE_CATEGORIES=yes", cancellationToken);
+
+        public ListFilterValue[] GetEcommerceCategories() =>
+            GetEcommerceCategoriesAsync().GetAwaiter().GetResult();
+
+        public Task<ListFilterValue[]> GetPrimaryBusinessesAsync(CancellationToken cancellationToken = default) =>
+            GetAsync<ListFilterValue[]>(BaseUrl + "/lists14/api.json?PRIMARY_BUSINESSES=yes", cancellationToken);
+
+        public ListFilterValue[] GetPrimaryBusinesses() =>
+            GetPrimaryBusinessesAsync().GetAwaiter().GetResult();
 
         #endregion
 
@@ -557,6 +593,8 @@ namespace BuiltWith
 
         private string BuildUrl(string path, params (string key, string value)[] queryParams)
         {
+            if (string.IsNullOrEmpty(_apiKey))
+                throw new BuiltWithException("This endpoint requires an API key.");
             var url = BaseUrl + path + "?KEY=" + WebUtility.UrlEncode(_apiKey);
             foreach (var (key, value) in queryParams)
             {

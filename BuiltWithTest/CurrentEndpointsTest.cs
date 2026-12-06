@@ -15,7 +15,18 @@ namespace BuiltWithTest
             {
                 var uri = request.RequestUri!;
                 string json;
-                if (uri.AbsolutePath == "/rv5/api.json")
+                if (uri.AbsolutePath == "/v27/api.json")
+                {
+                    json = """{"Results":[{"SalesRevenue":100,"Attributes":{"Employees":12,"InnovationIndexMA":49.5},"Meta":{"BusinessModel":[{"Name":"B2B","Likelihood":92}],"CustomerSize":[]}}]}""";
+                }
+                else if (uri.AbsolutePath == "/lists14/api.json")
+                {
+                    StringAssert.Contains(uri.Query, "TECH=Shopify");
+                    StringAssert.Contains(uri.Query, "BUSINESS_MODEL=B2B");
+                    StringAssert.Contains(uri.Query, "META=yes");
+                    json = """{"NextOffset":"END","Results":[{"FI":1.5,"SKU":null,"META":{"TargetCustomer":[{"Name":"Retailers","Likelihood":80}],"company_reg":[{"type":"VAT","number":"00123"}]}}]}""";
+                }
+                else if (uri.AbsolutePath == "/rv5/api.json")
                 {
                     StringAssert.Contains(uri.Query, "PAGE=2");
                     StringAssert.Contains(uri.Query, "IP=yes");
@@ -28,6 +39,26 @@ namespace BuiltWithTest
                 }
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
             }
+        }
+
+        [TestMethod]
+        public async Task ReadsClassificationsAndSparseListMetadata()
+        {
+            using var http = new HttpClient(new Handler());
+            using var client = new BuiltWith.BuiltWithClient("test-key", http);
+            var domain = (await client.GetDomainAsync("example.com")).Results![0];
+            Assert.AreEqual("100", domain.SalesRevenue);
+            Assert.AreEqual(12L, domain.Attributes!["Employees"]);
+            Assert.AreEqual(49.5m, domain.AttributeValues!["InnovationIndexMA"]);
+            Assert.AreEqual(92, domain.Meta!.BusinessModel![0].Likelihood);
+            Assert.AreEqual(0, domain.Meta.CustomerSize!.Length);
+
+            var site = (await client.GetListsAsync("Shopify", businessModel: "B2B", meta: true)).Results![0];
+            Assert.AreEqual(1.5, site.FirstIndexedSeconds);
+            Assert.IsNull(site.ProductCount);
+            Assert.AreEqual("Retailers", site.Meta!.TargetCustomer![0].Name);
+            Assert.AreEqual("00123", site.Meta.CompanyRegistrations![0].Number);
+            Assert.IsNull(site.Meta.AIMaturity);
         }
 
         [TestMethod]
